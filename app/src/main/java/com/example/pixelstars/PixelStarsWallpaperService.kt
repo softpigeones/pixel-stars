@@ -12,6 +12,15 @@ import kotlin.random.Random
 
 class PixelStarsWallpaperService : WallpaperService() {
 
+    private data class Star(
+        val x: Float,
+        val y: Float,
+        val color: Int,
+        val type: Int,
+        val phase: Float,
+        val speed: Float
+    )
+
     override fun onCreateEngine(): Engine = StarsEngine()
 
     private inner class StarsEngine : Engine() {
@@ -39,15 +48,6 @@ class PixelStarsWallpaperService : WallpaperService() {
                 }
             }
         }
-
-        private data class Star(
-            val x: Float,
-            val y: Float,
-            val color: Int,
-            val type: Int,
-            val phase: Float,
-            val speed: Float
-        )
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
