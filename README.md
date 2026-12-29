@@ -19,4 +19,17 @@
 3. Скачайте артефакт `pixel-stars-debug-apk`; внутри находится `app-debug.apk`.
 4. Установите APK на телефон и выберите `Pixel Stars OLED` в живых обоях.
 
+## Подписанная release-сборка
+
+1. Создайте keystore локально и закодируйте его в base64.
+2. В GitHub откройте `Settings > Secrets and variables > Actions` и добавьте секреты:
+   - `RELEASE_KEYSTORE_BASE64`
+   - `RELEASE_STORE_PASSWORD`
+   - `RELEASE_KEY_ALIAS`
+   - `RELEASE_KEY_PASSWORD`
+3. Запустите workflow `Build release APK` вручную.
+4. Скачайте артефакт `pixel-stars-release-apk`; внутри находится подписанный `app-release.apk`.
+
+Не отправляйте keystore и пароли в чат и не добавляйте их в репозиторий.
+
 minSdk: Android 8.0 (API 26). Локальная сборка в песочнице не выполнялась, потому что там нет Android SDK.
