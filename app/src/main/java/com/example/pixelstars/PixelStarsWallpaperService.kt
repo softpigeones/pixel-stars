@@ -36,7 +36,7 @@ class PixelStarsWallpaperService : WallpaperService() {
         private val handler = Handler(Looper.getMainLooper())
         private val paint = Paint().apply { isAntiAlias = false }
         private val stars = mutableListOf<Star>()
-        private val sensorManager = PixelStarsWallpaperService.this.getSystemService(SensorManager::class.java)
+        private val sensorManager = this@PixelStarsWallpaperService.getSystemService(SensorManager::class.java)
         private val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         private var accelerationX = 0f
         private var accelerationY = 0f
