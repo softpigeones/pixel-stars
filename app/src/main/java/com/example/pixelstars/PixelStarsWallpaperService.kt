@@ -7,11 +7,11 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Handler
-import android.os.Looper
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.view.Choreographer
 import android.view.SurfaceHolder
-import kotlin.math.roundToInt
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -33,11 +33,15 @@ class PixelStarsWallpaperService : WallpaperService() {
     override fun onCreateEngine(): Engine = StarsEngine()
 
     private inner class StarsEngine : Engine(), SensorEventListener {
-        private val handler = Handler(Looper.getMainLooper())
+        private val choreographer = Choreographer.getInstance()
         private val paint = Paint().apply { isAntiAlias = false }
         private val stars = mutableListOf<Star>()
         private val sensorManager = this@PixelStarsWallpaperService.getSystemService(SensorManager::class.java)
-        private val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        private val tiltSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        private var targetX = 0f
+        private var targetY = 0f
+        private var hasTilt = false
         private var accelerationX = 0f
         private var accelerationY = 0f
         private var visible = false
@@ -46,7 +50,8 @@ class PixelStarsWallpaperService : WallpaperService() {
         private var lastFrameTime = 0L
 
         private val pixelSize = 6f
-        private val frameDelayMs = 66L
+        private val minFrameNanos = 15_000_000L // не чаще ~60 FPS
+        private val smoothingSeconds = 0.12f
         private val movingStarProbability = 0.35f
 
         private val colors = intArrayOf(
@@ -55,12 +60,18 @@ class PixelStarsWallpaperService : WallpaperService() {
             Color.rgb(255, 235, 170)
         )
 
-        private val drawRunnable = object : Runnable {
-            override fun run() {
-                drawFrame()
-                if (visible) {
-                    handler.postDelayed(this, frameDelayMs)
+        private val frameCallback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!visible) return
+                choreographer.postFrameCallback(this)
+                if (lastFrameTime != 0L && frameTimeNanos - lastFrameTime < minFrameNanos) return
+                val delta = if (lastFrameTime == 0L) {
+                    0f
+                } else {
+                    ((frameTimeNanos - lastFrameTime) / 1e9f).coerceAtMost(0.25f)
                 }
+                lastFrameTime = frameTimeNanos
+                drawFrame(delta)
             }
         }
 
@@ -76,13 +87,14 @@ class PixelStarsWallpaperService : WallpaperService() {
             this.visible = visible
             if (visible) {
                 sensorManager?.unregisterListener(this)
-                accelerometer?.let {
-                    sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+                tiltSensor?.let {
+                    sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
                 }
                 lastFrameTime = 0L
-                handler.post(drawRunnable)
+                choreographer.removeFrameCallback(frameCallback)
+                choreographer.postFrameCallback(frameCallback)
             } else {
-                handler.removeCallbacks(drawRunnable)
+                choreographer.removeFrameCallback(frameCallback)
                 sensorManager?.unregisterListener(this)
             }
         }
@@ -90,21 +102,24 @@ class PixelStarsWallpaperService : WallpaperService() {
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             super.onSurfaceDestroyed(holder)
             visible = false
-            handler.removeCallbacks(drawRunnable)
+            choreographer.removeFrameCallback(frameCallback)
             sensorManager?.unregisterListener(this)
         }
 
         override fun onDestroy() {
             visible = false
-            handler.removeCallbacks(drawRunnable)
+            choreographer.removeFrameCallback(frameCallback)
             sensorManager?.unregisterListener(this)
             super.onDestroy()
         }
 
         override fun onSensorChanged(event: SensorEvent) {
-            if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
-                accelerationX += (event.values[0] - accelerationX) * 0.25f
-                accelerationY += (event.values[1] - accelerationY) * 0.25f
+            targetX = event.values[0]
+            targetY = event.values[1]
+            if (!hasTilt) {
+                accelerationX = targetX
+                accelerationY = targetY
+                hasTilt = true
             }
         }
 
@@ -147,21 +162,20 @@ class PixelStarsWallpaperService : WallpaperService() {
             }
         }
 
-        private fun drawFrame() {
+        private fun drawFrame(deltaSeconds: Float) {
             val holder = surfaceHolder
             var canvas: Canvas? = null
             try {
-                canvas = holder.lockCanvas() ?: return
+                canvas = holder.lockHardwareCanvas() ?: return
                 canvas.drawColor(Color.BLACK)
 
-                val now = System.currentTimeMillis()
-                val deltaSeconds = if (lastFrameTime == 0L) {
-                    0f
-                } else {
-                    ((now - lastFrameTime) / 1000f).coerceIn(0f, 0.25f)
-                }
-                lastFrameTime = now
-                val time = now / 16f
+                // Double: во Float большие значения времени теряют точность и мерцание замирает
+                val time = SystemClock.uptimeMillis() / 16.0
+
+                // Экспоненциальное сглаживание, не зависящее от частоты кадров
+                val blend = 1f - exp(-deltaSeconds / smoothingSeconds)
+                accelerationX += (targetX - accelerationX) * blend
+                accelerationY += (targetY - accelerationY) * blend
 
                 for (star in stars) {
                     if (!star.twinkle) {
@@ -177,8 +191,8 @@ class PixelStarsWallpaperService : WallpaperService() {
                         220
                     }
 
-                    val offsetX = ((accelerationX / 9f) * star.depth * 2f).roundToInt() * pixelSize
-                    val offsetY = ((accelerationY / 9f) * star.depth * 2f).roundToInt() * pixelSize
+                    val offsetX = (accelerationX / 9f) * star.depth * 2f * pixelSize
+                    val offsetY = (accelerationY / 9f) * star.depth * 2f * pixelSize
                     val x = star.x + offsetX
                     val y = star.y + offsetY
 
