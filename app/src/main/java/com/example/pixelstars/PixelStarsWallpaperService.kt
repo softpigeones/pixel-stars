@@ -41,6 +41,8 @@ class PixelStarsWallpaperService : WallpaperService() {
             ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         private var targetX = 0f
         private var targetY = 0f
+        private var baseX = 0f
+        private var baseY = 0f
         private var hasTilt = false
         private var accelerationX = 0f
         private var accelerationY = 0f
@@ -50,6 +52,9 @@ class PixelStarsWallpaperService : WallpaperService() {
         private var lastFrameTime = 0L
 
         private val pixelSize = 6f
+        private val displayDensity = resources.displayMetrics.density
+        // Амплитуда параллакса в dp: заметно выше, чем раньше (было ~2*pixelSize в сырых px)
+        private val parallaxAmplitude = 32f * displayDensity
         private val minFrameNanos = 15_000_000L // не чаще ~60 FPS
         private val smoothingSeconds = 0.12f
         private val movingStarProbability = 0.35f
@@ -114,13 +119,16 @@ class PixelStarsWallpaperService : WallpaperService() {
         }
 
         override fun onSensorChanged(event: SensorEvent) {
-            targetX = event.values[0]
-            targetY = event.values[1]
             if (!hasTilt) {
-                accelerationX = targetX
-                accelerationY = targetY
+                // Фиксируем «нулевое» положение телефона, параллакс считается относительно него
+                baseX = event.values[0]
+                baseY = event.values[1]
+                accelerationX = 0f
+                accelerationY = 0f
                 hasTilt = true
             }
+            targetX = event.values[0] - baseX
+            targetY = event.values[1] - baseY
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
@@ -191,8 +199,8 @@ class PixelStarsWallpaperService : WallpaperService() {
                         220
                     }
 
-                    val offsetX = (accelerationX / 9f) * star.depth * 2f * pixelSize
-                    val offsetY = (accelerationY / 9f) * star.depth * 2f * pixelSize
+                    val offsetX = (accelerationX / SensorManager.GRAVITY_EARTH) * star.depth * parallaxAmplitude
+                    val offsetY = (accelerationY / SensorManager.GRAVITY_EARTH) * star.depth * parallaxAmplitude
                     val x = star.x + offsetX
                     val y = star.y + offsetY
 
